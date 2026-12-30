@@ -5,12 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>CLM German Tutor</title>
     <link rel="manifest" href="manifest.json">
-    <meta name="theme-color" content="#007bff">
+    <meta name="theme-color" content="#0f172a">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <header>
-        <h1>CLM German Tutor 🇩🇪</h1>
+        <div class="header-top">
+            <h1>CLM German Tutor 🇩🇪</h1>
+            <div class="controls">
+                <button id="theme-btn" title="Toggle Dark Mode">🌙</button>
+                <button id="clear-btn" title="Clear Chat">🗑️</button>
+            </div>
+        </div>
+        <div class="level-selector">
+            <button class="level-btn active" data-level="A1">A1 Beginner</button>
+            <button class="level-btn" data-level="A2">A2 Easy</button>
+            <button class="level-btn" data-level="B1">B1 Medium</button>
+        </div>
         <span id="status">Loading AI...</span>
     </header>
 

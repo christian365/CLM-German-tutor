@@ -1,20 +1,54 @@
+:root {
+    --bg-color: #f0f2f5;
+    --header-bg: #ffffff;
+    --text-color: #1e293b;
+    --user-bubble: #dcf8c6;
+    --bot-bubble: #ffffff;
+    --primary: #0f172a; /* CLM Navy */
+    --accent: #f59e0b;  /* CLM Gold */
+    --border: #e2e8f0;
+}
+
+body.dark {
+    --bg-color: #0f172a;
+    --header-bg: #1e293b;
+    --text-color: #f1f5f9;
+    --user-bubble: #1e3a8a;
+    --bot-bubble: #334155;
+    --border: #475569;
+}
+
 * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, sans-serif; }
-body { background: #f0f2f5; height: 100vh; display: flex; flex-direction: column; }
-header { background: #fff; padding: 15px; text-align: center; border-bottom: 1px solid #ddd; }
-header h1 { font-size: 18px; color: #333; }
-#status { font-size: 12px; color: #888; }
+body { background: var(--bg-color); color: var(--text-color); height: 100vh; display: flex; flex-direction: column; transition: background 0.3s; }
+
+header { background: var(--header-bg); padding: 10px 15px; border-bottom: 1px solid var(--border); }
+.header-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+header h1 { font-size: 18px; color: var(--primary); }
+body.dark header h1 { color: var(--accent); }
+.controls button { background: none; border: none; font-size: 20px; cursor: pointer; margin-left: 10px; }
+
+.level-selector { display: flex; gap: 5px; margin-bottom: 8px; }
+.level-btn { flex: 1; padding: 6px; font-size: 12px; border: 1px solid var(--border); background: var(--bg-color); color: var(--text-color); border-radius: 12px; cursor: pointer; }
+.level-btn.active { background: var(--primary); color: white; border-color: var(--primary); }
+body.dark .level-btn.active { background: var(--accent); color: var(--primary); }
+
+#status { font-size: 11px; color: #64748b; }
 
 #chat-box { flex: 1; overflow-y: auto; padding: 15px; display: flex; flex-direction: column; gap: 10px; }
+.message { max-width: 85%; padding: 12px 16px; border-radius: 18px; font-size: 15px; line-height: 1.5; position: relative; word-wrap: break-word; }
+.user { align-self: flex-end; background: var(--user-bubble); border-bottom-right-radius: 4px; }
+.bot { align-self: flex-start; background: var(--bot-bubble); border-bottom-left-radius: 4px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
 
-.message { max-width: 80%; padding: 12px 16px; border-radius: 18px; font-size: 15px; line-height: 1.4; position: relative; }
-.user { align-self: flex-end; background: #dcf8c6; border-bottom-right-radius: 4px; }
-.bot { align-self: flex-start; background: #fff; border-bottom-left-radius: 4px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+/* Karaoke Effect */
+.word { transition: background 0.1s; padding: 0 2px; border-radius: 3px; }
+.word.active { background: var(--accent); color: var(--primary); font-weight: bold; }
 
-.translation { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #ccc; font-size: 13px; color: #666; font-style: italic; }
+.translation { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); font-size: 13px; color: #64748b; font-style: italic; }
 .audio-btns { margin-top: 8px; display: flex; gap: 10px; }
-.audio-btns button { background: none; border: none; font-size: 16px; cursor: pointer; }
+.audio-btns button { background: var(--bg-color); border: 1px solid var(--border); padding: 4px 8px; border-radius: 12px; font-size: 12px; cursor: pointer; color: var(--text-color); }
 
-.input-area { display: flex; padding: 10px; background: #fff; gap: 8px; border-top: 1px solid #ddd; }
-.input-area input { flex: 1; padding: 12px; border: 1px solid #ddd; border-radius: 24px; font-size: 15px; outline: none; }
-.input-area button { width: 44px; height: 44px; border-radius: 50%; border: none; background: #007bff; color: #fff; font-size: 18px; cursor: pointer; }
-#mic-btn { background: #ff5722; }
+.input-area { display: flex; padding: 10px; background: var(--header-bg); gap: 8px; border-top: 1px solid var(--border); }
+.input-area input { flex: 1; padding: 12px; border: 1px solid var(--border); border-radius: 24px; font-size: 15px; outline: none; background: var(--bg-color); color: var(--text-color); }
+.input-area button { width: 44px; height: 44px; border-radius: 50%; border: none; background: var(--primary); color: white; font-size: 18px; cursor: pointer; }
+body.dark .input-area button { background: var(--accent); color: var(--primary); }
+#mic-btn { background: #ef4444; color: white; }
