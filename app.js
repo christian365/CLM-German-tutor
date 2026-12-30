@@ -1,15 +1,13 @@
 import * as webllm from "https://esm.run/@mlc-ai/web-llm";
 
-// 1. Initialize Offline AI (Llama 3.2 1B - perfect for mobile)
 const selectedModel = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
 const engine = new webllm.MLCEngine();
 let chatHistory = [];
 
-// System prompt to force beginner German + English translation
-const systemPrompt = `You are a friendly German tutor for a total beginner. 
-Rules: 
-1. Reply in simple A1 German (max 10 words). 
-2. ALWAYS end your reply with the English translation in brackets like this: (English translation here). 
+const systemPrompt = `You are a friendly German tutor named CLM German Tutor for a total beginner.
+Rules:
+1. Reply in simple A1 German (max 10 words).
+2. ALWAYS end your reply with the English translation in brackets like this: (English translation here).
 3. Ask a simple follow-up question.`;
 
 engine.setInitProgressHook((report) => {
@@ -20,11 +18,10 @@ async function loadAI() {
     await engine.reload(selectedModel);
     document.getElementById('status').innerText = "AI Ready! (Offline)";
     chatHistory.push({ role: "system", content: systemPrompt });
-    addBotMessage("Hallo! Ich bin dein Lehrer. Wie geht es dir? (Hello! I am your teacher. How are you?)");
+    addBotMessage("Willkommen bei CLM German Tutor! Wie geht es dir? (Welcome to CLM German Tutor! How are you?)");
 }
 loadAI();
 
-// 2. Chat Logic
 document.getElementById('send-btn').addEventListener('click', sendMessage);
 document.getElementById('user-input').addEventListener('keypress', (e) => { if(e.key === 'Enter') sendMessage(); });
 
@@ -39,7 +36,6 @@ async function sendMessage() {
 
     chatHistory.push({ role: "user", content: text });
 
-    // Stream response from offline AI
     const completion = await engine.chat.completions.create({
         messages: chatHistory,
         stream: true,
@@ -56,7 +52,6 @@ async function sendMessage() {
     document.getElementById('status').innerText = "AI Ready! (Offline)";
 }
 
-// 3. UI Helpers
 function addUserMessage(text) {
     const div = document.createElement('div');
     div.className = 'message user';
@@ -68,8 +63,7 @@ function addUserMessage(text) {
 function addBotMessage(text) {
     const div = document.createElement('div');
     div.className = 'message bot';
-    
-    // Parse German and English
+
     const match = text.match(/^(.*?)\s*\((.*?)\)\s*$/);
     let german = text, english = "";
     if (match) { german = match[1].trim(); english = match[2].trim(); }
@@ -84,7 +78,7 @@ function addBotMessage(text) {
     `;
     document.getElementById('chat-box').appendChild(div);
     scrollToBottom();
-    speakText(german, 'de-DE'); // Auto-read German
+    speakText(german, 'de-DE');
 }
 
 function scrollToBottom() {
@@ -92,24 +86,20 @@ function scrollToBottom() {
     box.scrollTop = box.scrollHeight;
 }
 
-// 4. Offline Text-to-Speech (Uses phone's built-in offline voices)
 window.speakText = function(text, lang) {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = lang;
-    utterance.rate = 0.9; // Slightly slower for beginners
+    utterance.rate = 0.9;
     window.speechSynthesis.cancel();
     window.speechSynthesis.speak(utterance);
 }
 
-// 5. Speech-to-Text (Uses phone's built-in offline dictation)
 document.getElementById('mic-btn').addEventListener('click', () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) { alert("Speech recognition not supported in this browser."); return; }
-    
     const recognition = new SpeechRecognition();
-    recognition.lang = 'de-DE'; // Set to German
+    recognition.lang = 'de-DE';
     recognition.interimResults = false;
-    
     recognition.onresult = (event) => {
         document.getElementById('user-input').value = event.results[0][0].transcript;
     };
