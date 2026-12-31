@@ -1,213 +1,185 @@
 import * as webllm from "https://esm.run/@mlc-ai/web-llm";
 
-// --- CONFIGURATION ---
-// To switch back to the smart 1.2GB model later, change the line below to: "Llama-3.2-1B-Instruct-q4f16_1-MLC"
-const selectedModel = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC"; 
+// 3B tutor model (~2GB download on first open — do that on Wi-Fi).
+const selectedModel = "Qwen2.5-3B-Instruct-q4f16_1-MLC";
 const engine = new webllm.MLCEngine();
 let chatHistory = [];
 let currentLevel = "A1";
+let isReady = false;
 
 const levelPrompts = {
-    A1: "Reply in VERY simple German (A1 level). Max 5-8 words. Use only basic vocabulary like 'Hallo', 'Danke', 'Ja'.",
-    A2: "Reply in simple German (A2 level). Max 10-12 words. Use common everyday phrases.",
-    B1: "Reply in intermediate German (B1 level). You can use longer sentences and more complex grammar."
+  A1: "Very simple German, 4-7 words, basic words only.",
+  A2: "Simple German, 8-12 words, everyday phrases.",
+  B1: "Intermediate German, longer sentences."
 };
 
-function getSystemPrompt() {
-    return `You are CLM German Tutor, a friendly AI for a total beginner.
-Rules:
-1. ${levelPrompts[currentLevel]}
-2. ALWAYS end your reply with the English translation in brackets like this: (English translation here).
-3. Ask a simple follow-up question to keep the chat going.`;
+function getSystemPrompt(){
+  return `You are CLM German Tutor. You are chatting with a beginner.
+Style: ${levelPrompts[currentLevel]}
+Every reply MUST be: one short German sentence, then the English translation in (brackets), then ONE short German question that reacts to what the user just said.
+Never ignore the user's answer. React to it first.
+
+Example 1:
+User: Hallo
+Assistant: Hallo! Wie geht es dir? (Hello! How are you?)
+User: Gut, danke.
+Assistant: Super! Wie heißt du? (Great! What is your name?)
+
+Example 2:
+User: Wann kommst du?
+Assistant: Montag! Wann passt es dir? (Monday! When suits you?)
+User: Montag ist gut.
+Assistant: Perfekt! Um wie viel Uhr? (Perfect! At what time?)
+
+Now continue the real chat. Reply in German only, with (English) and a question.`;
 }
 
-// --- INITIALIZATION ---
-engine.setInitProgressHook((report) => {
-    document.getElementById('status').innerText = report.text;
-});
+function setStatus(text, color){
+  const el = document.getElementById('status');
+  el.innerText = text; el.style.color = color || '';
+}
 
-async function loadAI() {
-    // Load saved history
+engine.setInitProgressCallback((report)=>{ setStatus(report.text); });
+
+async function loadAI(){
+  try{
+    if(!navigator.gpu){ setStatus("❌ WebGPU not supported — open in Chrome", "red"); return; }
+    setStatus("Loading model (~2GB, Wi-Fi recommended)...");
+    await engine.reload(selectedModel);
+    isReady = true;
+    setStatus("✅ AI Ready! (Offline)", "green");
+    chatHistory.push({role:"system", content:getSystemPrompt()});
+
     const saved = localStorage.getItem('clm_chat_history');
     const savedLevel = localStorage.getItem('clm_level');
-    if (savedLevel) setLevel(savedLevel, false);
-    
-    await engine.reload(selectedModel);
-    document.getElementById('status').innerText = "AI Ready! (Offline)";
-    
-    chatHistory.push({ role: "system", content: getSystemPrompt() });
+    if(savedLevel) setLevel(savedLevel, false);
 
-    if (saved && JSON.parse(saved).length > 0) {
-        chatHistory = JSON.parse(saved);
-        // Re-render history
-        chatHistory.forEach(msg => {
-            if (msg.role === 'user') addUserMessage(msg.content, false);
-            else if (msg.role === 'assistant') addBotMessage(msg.content, false);
-        });
-    } else {
-        addBotMessage("Willkommen bei CLM German Tutor! Wie geht es dir? (Welcome to CLM German Tutor! How are you?)");
+    if(saved){
+      try{
+        const arr = JSON.parse(saved);
+        if(Array.isArray(arr) && arr.length){
+          chatHistory = [{role:"system", content:getSystemPrompt()}].concat(arr);
+          arr.forEach(m=>{
+            if(m.role==='user') addUserMessage(m.content,false);
+            else if(m.role==='assistant') addBotMessage(m.content,false);
+          });
+          return;
+        }
+      }catch(e){ localStorage.removeItem('clm_chat_history'); }
     }
+    const greet = "Hallo! Ich bin dein CLM Tutor. Wie geht es dir? (Hello! I am your CLM tutor. How are you?)";
+    chatHistory.push({role:"assistant", content:greet});
+    addBotMessage(greet);
+  }catch(err){ setStatus("❌ Load error: "+err.message, "red"); console.error(err); }
 }
 loadAI();
 
-// --- CHAT LOGIC ---
 document.getElementById('send-btn').addEventListener('click', sendMessage);
-document.getElementById('user-input').addEventListener('keypress', (e) => { if(e.key === 'Enter') sendMessage(); });
+document.getElementById('user-input').addEventListener('keypress',(e)=>{ if(e.key==='Enter') sendMessage(); });
 
-async function sendMessage() {
-    const input = document.getElementById('user-input');
-    const text = input.value.trim();
-    if (!text) return;
+async function sendMessage(){
+  if(!isReady){ setStatus("⏳ AI still loading... please wait", "orange"); return; }
+  const input = document.getElementById('user-input');
+  const text = input.value.trim();
+  if(!text) return;
+  addUserMessage(text); input.value='';
+  setStatus("Thinking...");
+  chatHistory.push({role:"user", content:text});
 
-    addUserMessage(text);
-    input.value = '';
-    document.getElementById('status').innerText = "Thinking...";
+  const recent = chatHistory.filter(m=>m.role!=='system').slice(-6);
+  const messages = [{role:"system", content:getSystemPrompt()}].concat(recent);
 
-    chatHistory.push({ role: "user", content: text });
-
-    const completion = await engine.chat.completions.create({
-        messages: chatHistory,
-        stream: true,
-        temperature: 0.7
+  try{
+    const response = await engine.chat.completions.create({
+      messages, stream:false, temperature:0.6,
+      max_tokens:120, repetition_penalty:1.15
     });
-
-    let fullReply = "";
-    for await (const chunk of completion) {
-        fullReply += chunk.choices[0]?.delta?.content || "";
-    }
-
-    chatHistory.push({ role: "assistant", content: fullReply });
-    saveHistory();
-    addBotMessage(fullReply);
-    document.getElementById('status').innerText = "AI Ready! (Offline)";
+    const fullReply = response.choices[0]?.message?.content || "";
+    if(!fullReply.trim()){ setStatus("❌ Empty reply — try again", "red"); return; }
+    chatHistory.push({role:"assistant", content:fullReply});
+    saveHistory(); addBotMessage(fullReply);
+    setStatus("✅ AI Ready! (Offline)", "green");
+  }catch(err){ setStatus("❌ Reply error: "+err.message, "red"); console.error(err); }
 }
 
-function saveHistory() {
-    localStorage.setItem('clm_chat_history', JSON.stringify(chatHistory));
+function saveHistory(){ localStorage.setItem('clm_chat_history', JSON.stringify(chatHistory.slice(1))); }
+
+function addUserMessage(text){
+  const div=document.createElement('div'); div.className='message user'; div.innerText=text;
+  document.getElementById('chat-box').appendChild(div); scrollToBottom();
 }
 
-// --- UI HELPERS ---
-function addUserMessage(text, save = true) {
-    const div = document.createElement('div');
-    div.className = 'message user';
-    div.innerText = text;
-    document.getElementById('chat-box').appendChild(div);
-    scrollToBottom();
+function addBotMessage(text, speak=true){
+  const div=document.createElement('div'); div.className='message bot'; div.id='msg-'+Date.now();
+  const match=text.match(/^(.*?)\s*\((.*?)\)\s*$/);
+  let german=text, english="";
+  if(match){ german=match[1].trim(); english=match[2].trim(); }
+  const words=german.split(' ').map((w,i)=>`<span class="word" id="w-${i}">${w}</span>`).join(' ');
+  div.innerHTML=`
+    <div class="german-text">${words}</div>
+    ${english?`<span class="translation">${english}</span>`:''}
+    <div class="audio-btns">
+      <button onclick="speakText('${german.replace(/'/g,"\\'")}','de-DE','${div.id}')">🔊 DE</button>
+      ${english?`<button onclick="speakText('${english.replace(/'/g,"\\'")}','en-US',null)">🔊 EN</button>`:''}
+    </div>`;
+  document.getElementById('chat-box').appendChild(div); scrollToBottom();
+  if(speak) speakText(german,'de-DE',div.id);
 }
 
-function addBotMessage(text, speak = true) {
-    const div = document.createElement('div');
-    div.className = 'message bot';
-    div.id = 'msg-' + Date.now();
+function scrollToBottom(){ const b=document.getElementById('chat-box'); b.scrollTop=b.scrollHeight; }
 
-    const match = text.match(/^(.*?)\s*\((.*?)\)\s*$/);
-    let german = text, english = "";
-    if (match) { german = match[1].trim(); english = match[2].trim(); }
+window.speakText=function(text,lang,msgId){
+  window.speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text); u.lang=lang; u.rate=0.9;
+  if(msgId && lang==='de-DE'){
+    u.onboundary=(e)=>{ if(e.name==='word'){
+        const idx=text.substring(0,e.charIndex).split(' ').length-1;
+        document.querySelectorAll('.word.active').forEach(el=>el.classList.remove('active'));
+        const s=document.getElementById('w-'+idx);
+        if(s){ s.classList.add('active'); s.scrollIntoView({behavior:'smooth',block:'center'}); }
+    }};
+    u.onend=()=>document.querySelectorAll('.word.active').forEach(el=>el.classList.remove('active'));
+  }
+  window.speechSynthesis.speak(u);
+};
 
-    // Prepare text for Karaoke (wrap words in spans)
-    const germanWords = german.split(' ').map((word, i) => `<span class="word" id="w-${i}">${word}</span>`).join(' ');
-
-    div.innerHTML = `
-        <div class="german-text">${germanWords}</div>
-        ${english ? `<span class="translation">${english}</span>` : ''}
-        <div class="audio-btns">
-            <button onclick="speakText('${german.replace(/'/g, "\\'")}', 'de-DE', '${div.id}')">🔊 DE</button>
-            ${english ? `<button onclick="speakText('${english.replace(/'/g, "\\'")}', 'en-US', null)">🔊 EN</button>` : ''}
-        </div>
-    `;
-    document.getElementById('chat-box').appendChild(div);
-    scrollToBottom();
-    if (speak) speakText(german, 'de-DE', div.id);
-}
-
-function scrollToBottom() {
-    const box = document.getElementById('chat-box');
-    box.scrollTop = box.scrollHeight;
-}
-
-// --- KARAOKE TTS ---
-window.speakText = function(text, lang, msgId) {
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = lang;
-    utterance.rate = 0.9;
-
-    // Karaoke Logic
-    if (msgId && lang === 'de-DE') {
-        utterance.onboundary = (event) => {
-            if (event.name === 'word') {
-                // Calculate which word index based on character position
-                const textUpToCursor = text.substring(0, event.charIndex);
-                const wordIndex = textUpToCursor.split(' ').length - 1;
-                
-                // Remove old highlights
-                document.querySelectorAll('.word.active').forEach(el => el.classList.remove('active'));
-                
-                // Highlight new word
-                const wordSpan = document.getElementById(`w-${wordIndex}`);
-                if (wordSpan) {
-                    wordSpan.classList.add('active');
-                    wordSpan.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                }
-            }
-        };
-        utterance.onend = () => {
-            document.querySelectorAll('.word.active').forEach(el => el.classList.remove('active'));
-        };
-    }
-
-    window.speechSynthesis.speak(utterance);
-}
-
-// --- CONTROLS ---
-document.getElementById('clear-btn').addEventListener('click', () => {
-    if(confirm("Clear all chat history?")) {
-        localStorage.removeItem('clm_chat_history');
-        chatHistory = [{ role: "system", content: getSystemPrompt() }];
-        document.getElementById('chat-box').innerHTML = '';
-        addBotMessage("Chat cleared! Wie geht es dir? (Chat cleared! How are you?)");
-    }
+document.getElementById('clear-btn').addEventListener('click',()=>{
+  if(confirm("Clear all chat history?")){
+    localStorage.removeItem('clm_chat_history');
+    chatHistory=[{role:"system",content:getSystemPrompt()}];
+    document.getElementById('chat-box').innerHTML='';
+    const g="Chat cleared! Wie geht es dir? (Chat cleared! How are you?)";
+    chatHistory.push({role:"assistant",content:g}); addBotMessage(g);
+  }
 });
-
-document.getElementById('theme-btn').addEventListener('click', () => {
-    document.body.classList.toggle('dark');
-    const isDark = document.body.classList.contains('dark');
-    document.getElementById('theme-btn').innerText = isDark ? '☀️' : '🌙';
-    localStorage.setItem('clm_theme', isDark ? 'dark' : 'light');
+document.getElementById('theme-btn').addEventListener('click',()=>{
+  document.body.classList.toggle('dark');
+  const d=document.body.classList.contains('dark');
+  document.getElementById('theme-btn').innerText=d?'☀️':'🌙';
+  localStorage.setItem('clm_theme',d?'dark':'light');
 });
-
-// Load saved theme
-if (localStorage.getItem('clm_theme') === 'dark') {
-    document.body.classList.add('dark');
-    document.getElementById('theme-btn').innerText = '☀️';
+if(localStorage.getItem('clm_theme')==='dark'){
+  document.body.classList.add('dark'); document.getElementById('theme-btn').innerText='☀️';
 }
-
-// Level Selector
-document.querySelectorAll('.level-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => setLevel(e.target.dataset.level, true));
-});
-
-function setLevel(level, updateChat) {
-    currentLevel = level;
-    document.querySelectorAll('.level-btn').forEach(b => b.classList.remove('active'));
-    document.querySelector(`[data-level="${level}"]`).classList.add('active');
-    localStorage.setItem('clm_level', level);
-    
-    if (updateChat) {
-        chatHistory = [{ role: "system", content: getSystemPrompt() }];
-        document.getElementById('chat-box').innerHTML = '';
-        addBotMessage(`Level changed to ${level}! Let's practice. (Level changed to ${level}! Let's practice.)`);
-    }
+document.querySelectorAll('.level-btn').forEach(b=>b.addEventListener('click',e=>setLevel(e.target.dataset.level,true)));
+function setLevel(level,updateChat){
+  currentLevel=level;
+  document.querySelectorAll('.level-btn').forEach(b=>b.classList.remove('active'));
+  const btn=document.querySelector(`[data-level="${level}"]`); if(btn) btn.classList.add('active');
+  localStorage.setItem('clm_level',level);
+  if(updateChat){
+    chatHistory=[{role:"system",content:getSystemPrompt()}];
+    localStorage.removeItem('clm_chat_history');
+    document.getElementById('chat-box').innerHTML='';
+    const g=`Level ${level}! Los geht's. Wie heißt du? (Level ${level}! Let's go. What's your name?)`;
+    chatHistory.push({role:"assistant",content:g}); addBotMessage(g);
+  }
 }
-
-// --- MIC INPUT ---
-document.getElementById('mic-btn').addEventListener('click', () => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) { alert("Speech recognition not supported."); return; }
-    const recognition = new SpeechRecognition();
-    recognition.lang = 'de-DE';
-    recognition.onresult = (event) => {
-        document.getElementById('user-input').value = event.results[0][0].transcript;
-    };
-    recognition.start();
+document.getElementById('mic-btn').addEventListener('click',()=>{
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){ alert("Speech recognition not supported here."); return; }
+  const r=new SR(); r.lang='de-DE'; r.interimResults=false;
+  r.onresult=(e)=>{ document.getElementById('user-input').value=e.results[0][0].transcript; };
+  r.onerror=(e)=>setStatus("🎤 Mic error: "+e.error,"red");
+  r.start();
 });
