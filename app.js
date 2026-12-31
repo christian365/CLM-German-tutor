@@ -6,12 +6,11 @@ let chatHistory = [];
 let currentLevel = "A1";
 let isReady = false;
 
-// Premium system
 const FREE_LIMIT = 500;
 let isPremium = localStorage.getItem('clm_premium') === 'true';
 let dailyCount = parseInt(localStorage.getItem('clm_daily_count') || '0');
 let lastResetDate = localStorage.getItem('clm_last_reset') || '';
-localStorage.setItem('clm_premium', 'true');
+
 const today = new Date().toDateString();
 if (lastResetDate !== today) {
   dailyCount = 0;
@@ -114,9 +113,8 @@ async function loadAI(){
 }
 loadAI();
 
-document.getElementById('send-btn')?.addEventListener('click', sendMessage);
-document.getElementById('speak-btn')?.addEventListener('click', sendMessage);
-document.getElementById('user-input')?.addEventListener('keypress',(e)=>{ if(e.key==='Enter') sendMessage(); });
+document.getElementById('user-input').addEventListener('keypress',(e)=>{ if(e.key==='Enter') sendMessage(); });
+document.getElementById('speak-btn').addEventListener('click', startVoice);
 
 async function sendMessage(){
   if(!isReady){ setStatus("⏳ AI still loading... please wait", "orange"); return; }
@@ -127,11 +125,11 @@ async function sendMessage(){
   }
 
   const input = document.getElementById('user-input');
-  const text = input?.value.trim();
+  const text = input.value.trim();
   if(!text) return;
   
   addUserMessage(text);
-  if (input) input.value='';
+  input.value='';
   setStatus("Thinking...");
   chatHistory.push({role:"user", content:text});
 
@@ -157,6 +155,15 @@ async function sendMessage(){
     saveHistory(); addBotMessage(fullReply);
     setStatus("✅ AI Ready! (Offline)", "green");
   }catch(err){ setStatus("❌ Reply error: "+err.message, "red"); console.error(err); }
+}
+
+function startVoice(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){ alert("Voice not supported here — just type."); return; }
+  const r=new SR(); r.lang='de-DE'; r.interimResults=false;
+  r.onresult=(e)=>{ document.getElementById('user-input').value=e.results[0][0].transcript; sendMessage(); };
+  r.onerror=(e)=>setStatus("🎤 Mic error: "+e.error,"red");
+  r.start();
 }
 
 function saveHistory(){ localStorage.setItem('clm_chat_history', JSON.stringify(chatHistory.slice(1))); }
@@ -204,16 +211,6 @@ window.speakText=function(text,lang,msgId){
   window.speechSynthesis.speak(u);
 };
 
-document.getElementById('clear-btn')?.addEventListener('click',()=>{
-  if(confirm("Clear all chat history?")){
-    localStorage.removeItem('clm_chat_history');
-    chatHistory=[{role:"system",content:getSystemPrompt()}];
-    document.getElementById('chat-box').innerHTML='';
-    const g="Chat cleared! Wie geht es dir? (Chat cleared! How are you?)";
-    chatHistory.push({role:"assistant",content:g}); addBotMessage(g);
-  }
-});
-
 document.getElementById('theme-btn').addEventListener('click',()=>{
   document.body.classList.toggle('dark');
   const d=document.body.classList.contains('dark');
@@ -238,15 +235,6 @@ function setLevel(level,updateChat){
     chatHistory.push({role:"assistant",content:g}); addBotMessage(g);
   }
 }
-function startVoice(){
-  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!SR){ alert("Voice not supported here — just type."); return; }
-  const r=new SR(); r.lang='de-DE'; r.interimResults=false;
-  r.onresult=(e)=>{ document.getElementById('user-input').value=e.results[0][0].transcript; sendMessage(); };
-  r.onerror=(e)=>setStatus("🎤 Mic error: "+e.error,"red");
-  r.start();
-}
-document.getElementById('speak-btn').addEventListener('click', startVoice);
 
 document.getElementById('modal-close').addEventListener('click',()=>{
   document.getElementById('premium-modal').classList.remove('active');
@@ -255,7 +243,7 @@ document.getElementById('skip-premium').addEventListener('click',()=>{
   document.getElementById('premium-modal').classList.remove('active');
 });
 
-document.getElementById('change-btn')?.addEventListener('click',()=>{
+document.getElementById('change-btn').addEventListener('click',()=>{
   if(confirm("Start a new conversation?")){
     chatHistory=[{role:"system",content:getSystemPrompt()}];
     localStorage.removeItem('clm_chat_history');
@@ -265,7 +253,7 @@ document.getElementById('change-btn')?.addEventListener('click',()=>{
   }
 });
 
-document.getElementById('topic-btn')?.addEventListener('click',()=>{
+document.getElementById('topic-btn').addEventListener('click',()=>{
   const topics = ['Food 🍕', 'Travel ✈️', 'Family 👨‍👩‍👧', 'Work 💼', 'Hobbies 🎨'];
   const topic = prompt(`Choose a topic:\n${topics.join(', ')}`);
   if(topic){
@@ -277,6 +265,6 @@ document.getElementById('topic-btn')?.addEventListener('click',()=>{
   }
 });
 
-document.getElementById('translate-btn')?.addEventListener('click',()=>{
+document.getElementById('translate-btn').addEventListener('click',()=>{
   alert("Translation feature coming soon! For now, every message includes an English translation below the German.");
 });
