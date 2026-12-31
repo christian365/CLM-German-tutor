@@ -31,16 +31,14 @@
         </div>
     </header>
 
-    <!-- DATA WARNING MODAL (Blocks screen on load) -->
     <div id="data-modal" class="modal active">
         <div class="modal-content">
             <div class="modal-header">
                 <div class="modal-icon">📶</div>
                 <h2>Data Usage Warning</h2>
-                <p>The AI brain is about <strong>1.5GB</strong>. How are you connected?</p>
+                <p>The AI brain is about <strong>300MB</strong>. How are you connected?</p>
             </div>
 
-            <!-- STEP 1: Choose Connection -->
             <div id="step-1-buttons" class="connection-buttons">
                 <button id="btn-wifi" class="conn-btn wifi-btn">
                     📶 I am on Wi-Fi<br><span>(Start Download)</span>
@@ -50,16 +48,14 @@
                 </button>
             </div>
 
-            <!-- STEP 2: Mobile Data Confirmation (Hidden by default) -->
             <div id="step-2-buttons" class="confirmation-buttons" style="display: none;">
-                <p class="warning-text">⚠️ This will consume ~1.5GB of your airtime/bundle. Are you sure?</p>
+                <p class="warning-text">⚠️ This will consume ~300MB of your airtime/bundle. Are you sure?</p>
                 <button id="btn-confirm-mobile" class="confirm-btn yes-btn">✅ Yes, Download Anyway</button>
                 <button id="btn-cancel" class="confirm-btn no-btn">❌ No, Cancel</button>
             </div>
         </div>
     </div>
 
-    <!-- PAUSED MESSAGE (Shows if they cancel) -->
     <div id="paused-message" class="paused-box" style="display: none;">
         <p>⏸️ <strong>Download Paused.</strong> Please connect to Wi-Fi and refresh the page to start learning.</p>
         <button onclick="location.reload()">Refresh Page</button>
@@ -84,7 +80,8 @@
 
     <div class="input-area">
         <input type="text" id="user-input" placeholder="Tippe Deutsch...">
-        <button id="speak-btn" class="speak-btn">🎤</button>
+        <button id="mic-btn" class="mic-btn">🎤</button>
+        <button id="send-btn" class="send-btn">➤</button>
     </div>
 
     <div class="modal" id="premium-modal">
