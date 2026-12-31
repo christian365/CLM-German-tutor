@@ -1,11 +1,12 @@
 import * as webllm from "https://esm.run/@mlc-ai/web-llm";
 
-// 0.5B Model - optimized for 4GB RAM phones (upgrade to Qwen2.5-1.5B-Instruct-q4f16_1-MLC or Llama-3.2-1B-Instruct-q4f32_1-MLC if device has 6GB+ RAM)
+// 0.5B Model - optimized for 4GB RAM phones
 const selectedModel = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
 const engine = new webllm.MLCEngine();
 let chatHistory = [];
 let currentLevel = "A1";
 let isReady = false;
+let isGenerating = false;
 let lastBotGerman = "";
 let lastBotTranslationEl = null;
 
@@ -35,25 +36,40 @@ const levelPrompts = {
   B1: "Intermediate German, longer sentences."
 };
 
+const fallbackPrompts = [
+  "DE: Schön! Wo wohnst du?\nEN: Nice! Where do you live?",
+  "DE: Verstehe! Was machst du gern?\nEN: I see! What do you like to do?",
+  "DE: Prima! Hast du Geschwister?\nEN: Great! Do you have siblings?",
+  "DE: Super! Was isst du gern?\nEN: Awesome! What do you like to eat?",
+  "DE: Gut! Wann stehst du auf?\nEN: Good! When do you wake up?"
+];
+let fallbackIdx = 0;
+
 function getSystemPrompt() {
-  return `You are a patient German tutor for a complete beginner.
+  return `You are a German tutor for a complete beginner.
 Level: ${currentLevel} (${levelPrompts[currentLevel]})
-React briefly to what the user said, then ask ONE short German question.
-ALWAYS use this exact 2-line format with NO extra text:
-DE: <short German reply + one question>
-EN: <clear natural English translation>
+Rules:
+1. Never repeat a question you already asked in this chat.
+2. React to the user's message and ask a NEW simple German question.
+3. Reply ONLY in this 2-line format:
+DE: <short German reply + new question>
+EN: <clear English translation>`;
+}
 
-Example 1:
-User: Hallo
-Assistant:
-DE: Hallo! Wie geht es dir?
-EN: Hello! How are you?
+function normalizeGerman(str) {
+  return (str || '')
+    .toLowerCase()
+    .replace(/^(de:\s*)/i, '')
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
-Example 2:
-User: Gut, danke.
-Assistant:
-DE: Super! Wie heißt du?
-EN: Great! What is your name?`;
+function getRecentAssistantGerman() {
+  return chatHistory
+    .filter(m => m.role === 'assistant')
+    .slice(-4)
+    .map(m => normalizeGerman(parseBilingualReply(m.content).german));
 }
 
 function parseBilingualReply(rawText) {
@@ -187,10 +203,17 @@ document.getElementById('send-btn').addEventListener('click', sendMessage);
 document.getElementById('mic-btn').addEventListener('click', startVoice);
 
 // helper: one inference attempt
-async function tryInfer(messages, maxTokens = 120) {
+async function tryInfer(messages, maxTokens = 110, temperature = 0.75) {
   const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 60000));
   const response = await Promise.race([
-    engine.chat.completions.create({ messages, stream: false, temperature: 0.5, max_tokens: maxTokens, repetition_penalty: 1.15 }),
+    engine.chat.completions.create({
+      messages,
+      stream: false,
+      temperature,
+      max_tokens: maxTokens,
+      repetition_penalty: 1.25,
+      presence_penalty: 0.6
+    }),
     timeout
   ]);
   return response.choices[0]?.message?.content || "";
@@ -198,12 +221,14 @@ async function tryInfer(messages, maxTokens = 120) {
 
 async function sendMessage() {
   if (!isReady) { setStatus("⏳ AI still loading... please wait", "orange"); return; }
+  if (isGenerating) { setStatus("⏳ Still replying... please wait", "orange"); return; }
   if (!isPremium && dailyCount >= FREE_LIMIT) { showPremiumModal(); return; }
 
   const input = document.getElementById('user-input');
   const text = input.value.trim();
   if (!text) return;
 
+  isGenerating = true;
   addUserMessage(text);
   input.value = '';
   setStatus("Thinking...");
@@ -214,7 +239,24 @@ async function sendMessage() {
 
   let fullReply = "";
   try {
-    fullReply = await tryInfer(messages);
+    fullReply = await tryInfer(messages, 110, 0.75);
+
+    // Anti-loop check: if the model repeats a recent German reply, retry once with a stronger nudge
+    const recentGerman = getRecentAssistantGerman();
+    const candidateNorm = normalizeGerman(parseBilingualReply(fullReply).german);
+    if (!candidateNorm || recentGerman.includes(candidateNorm)) {
+      const retryMessages = messages.concat([
+        { role: "system", content: "You just repeated an earlier question. Ask a completely different beginner German question now." }
+      ]);
+      const retryReply = await tryInfer(retryMessages, 110, 0.9);
+      const retryNorm = normalizeGerman(parseBilingualReply(retryReply).german);
+      if (retryNorm && !recentGerman.includes(retryNorm)) {
+        fullReply = retryReply;
+      } else {
+        fullReply = fallbackPrompts[fallbackIdx % fallbackPrompts.length];
+        fallbackIdx++;
+      }
+    }
   } catch (err) {
     // GPU context crash -> recover once
     if (err.message && (err.message.includes('external Instance') || err.message.includes('GPUBuffer') || err.message.includes('device'))) {
@@ -224,20 +266,25 @@ async function sendMessage() {
         try { await engine.unload(); } catch (e) {}
         await engine.reload(selectedModel);
         isReady = true;
-        fullReply = await tryInfer(messages);
+        fullReply = await tryInfer(messages, 110, 0.75);
       } catch (e2) {
         setStatus("❌ GPU crashed — please refresh the page", "red");
         console.error(e2);
+        isGenerating = false;
         return;
       }
     } else if (err.message === "Timeout") {
       setStatus("⏱️ Response too slow — try again", "orange");
+      isGenerating = false;
       return;
     } else {
       setStatus("❌ Reply error: " + err.message, "red");
       console.error(err);
+      isGenerating = false;
       return;
     }
+  } finally {
+    isGenerating = false;
   }
 
   if (!fullReply.trim()) { setStatus("❌ Empty reply — try again", "red"); return; }
@@ -431,7 +478,7 @@ document.getElementById('translate-btn').addEventListener('click', async () => {
     const en = await tryInfer([
       { role: "system", content: "Translate the following German text into clear, simple English. Output ONLY the English translation." },
       { role: "user", content: lastBotGerman }
-    ], 80);
+    ], 80, 0.3);
     if (en && en.trim()) {
       lastBotTranslationEl.className = 'translation';
       lastBotTranslationEl.textContent = en.trim();
