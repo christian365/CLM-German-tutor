@@ -1,11 +1,24 @@
 import * as webllm from "https://esm.run/@mlc-ai/web-llm";
 
-// 3B tutor model (~2GB download on first open — do that on Wi-Fi).
 const selectedModel = "Qwen2.5-3B-Instruct-q4f16_1-MLC";
 const engine = new webllm.MLCEngine();
 let chatHistory = [];
 let currentLevel = "A1";
 let isReady = false;
+
+// Premium system
+const FREE_LIMIT = 500;
+let isPremium = localStorage.getItem('clm_premium') === 'true';
+let dailyCount = parseInt(localStorage.getItem('clm_daily_count') || '0');
+let lastResetDate = localStorage.getItem('clm_last_reset') || '';
+
+const today = new Date().toDateString();
+if (lastResetDate !== today) {
+  dailyCount = 0;
+  lastResetDate = today;
+  localStorage.setItem('clm_daily_count', '0');
+  localStorage.setItem('clm_last_reset', today);
+}
 
 const levelPrompts = {
   A1: "Very simple German, 4-7 words, basic words only.",
@@ -39,6 +52,27 @@ function setStatus(text, color){
   el.innerText = text; el.style.color = color || '';
 }
 
+function updateUsageCounter(){
+  const counter = document.getElementById('usage-counter');
+  if (isPremium) {
+    counter.innerText = '∞ Unlimited';
+    counter.style.color = '#10b981';
+  } else {
+    counter.innerText = `${dailyCount}/${FREE_LIMIT} today`;
+    if (dailyCount >= FREE_LIMIT) counter.style.color = '#ef4444';
+  }
+}
+
+function showPremiumModal(){
+  document.getElementById('modal-usage').innerText = dailyCount;
+  document.getElementById('premium-modal').classList.add('active');
+}
+
+window.handlePremium = function(plan){
+  alert(`Premium ${plan} subscription coming soon! For now, your free limit resets at midnight.`);
+  document.getElementById('premium-modal').classList.remove('active');
+};
+
 engine.setInitProgressCallback((report)=>{ setStatus(report.text); });
 
 async function loadAI(){
@@ -48,6 +82,12 @@ async function loadAI(){
     await engine.reload(selectedModel);
     isReady = true;
     setStatus("✅ AI Ready! (Offline)", "green");
+    updateUsageCounter();
+    
+    if (isPremium) {
+      document.getElementById('pro-badge').style.display = 'block';
+    }
+
     chatHistory.push({role:"system", content:getSystemPrompt()});
 
     const saved = localStorage.getItem('clm_chat_history');
@@ -74,15 +114,24 @@ async function loadAI(){
 }
 loadAI();
 
-document.getElementById('send-btn').addEventListener('click', sendMessage);
-document.getElementById('user-input').addEventListener('keypress',(e)=>{ if(e.key==='Enter') sendMessage(); });
+document.getElementById('send-btn')?.addEventListener('click', sendMessage);
+document.getElementById('speak-btn')?.addEventListener('click', sendMessage);
+document.getElementById('user-input')?.addEventListener('keypress',(e)=>{ if(e.key==='Enter') sendMessage(); });
 
 async function sendMessage(){
   if(!isReady){ setStatus("⏳ AI still loading... please wait", "orange"); return; }
+  
+  if (!isPremium && dailyCount >= FREE_LIMIT) {
+    showPremiumModal();
+    return;
+  }
+
   const input = document.getElementById('user-input');
-  const text = input.value.trim();
+  const text = input?.value.trim();
   if(!text) return;
-  addUserMessage(text); input.value='';
+  
+  addUserMessage(text);
+  if (input) input.value='';
   setStatus("Thinking...");
   chatHistory.push({role:"user", content:text});
 
@@ -96,7 +145,15 @@ async function sendMessage(){
     });
     const fullReply = response.choices[0]?.message?.content || "";
     if(!fullReply.trim()){ setStatus("❌ Empty reply — try again", "red"); return; }
+    
     chatHistory.push({role:"assistant", content:fullReply});
+    
+    if (!isPremium) {
+      dailyCount++;
+      localStorage.setItem('clm_daily_count', dailyCount.toString());
+      updateUsageCounter();
+    }
+    
     saveHistory(); addBotMessage(fullReply);
     setStatus("✅ AI Ready! (Offline)", "green");
   }catch(err){ setStatus("❌ Reply error: "+err.message, "red"); console.error(err); }
@@ -118,6 +175,10 @@ function addBotMessage(text, speak=true){
   div.innerHTML=`
     <div class="german-text">${words}</div>
     ${english?`<span class="translation">${english}</span>`:''}
+    <div class="score-badges">
+      <span class="score-badge speech">🎯 Speech</span>
+      <span class="score-badge grammar">✨ Grammar</span>
+    </div>
     <div class="audio-btns">
       <button onclick="speakText('${german.replace(/'/g,"\\'")}','de-DE','${div.id}')">🔊 DE</button>
       ${english?`<button onclick="speakText('${english.replace(/'/g,"\\'")}','en-US',null)">🔊 EN</button>`:''}
@@ -143,7 +204,7 @@ window.speakText=function(text,lang,msgId){
   window.speechSynthesis.speak(u);
 };
 
-document.getElementById('clear-btn').addEventListener('click',()=>{
+document.getElementById('clear-btn')?.addEventListener('click',()=>{
   if(confirm("Clear all chat history?")){
     localStorage.removeItem('clm_chat_history');
     chatHistory=[{role:"system",content:getSystemPrompt()}];
@@ -152,6 +213,7 @@ document.getElementById('clear-btn').addEventListener('click',()=>{
     chatHistory.push({role:"assistant",content:g}); addBotMessage(g);
   }
 });
+
 document.getElementById('theme-btn').addEventListener('click',()=>{
   document.body.classList.toggle('dark');
   const d=document.body.classList.contains('dark');
@@ -161,6 +223,7 @@ document.getElementById('theme-btn').addEventListener('click',()=>{
 if(localStorage.getItem('clm_theme')==='dark'){
   document.body.classList.add('dark'); document.getElementById('theme-btn').innerText='☀️';
 }
+
 document.querySelectorAll('.level-btn').forEach(b=>b.addEventListener('click',e=>setLevel(e.target.dataset.level,true)));
 function setLevel(level,updateChat){
   currentLevel=level;
@@ -175,6 +238,7 @@ function setLevel(level,updateChat){
     chatHistory.push({role:"assistant",content:g}); addBotMessage(g);
   }
 }
+
 document.getElementById('mic-btn').addEventListener('click',()=>{
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){ alert("Speech recognition not supported here."); return; }
@@ -182,4 +246,37 @@ document.getElementById('mic-btn').addEventListener('click',()=>{
   r.onresult=(e)=>{ document.getElementById('user-input').value=e.results[0][0].transcript; };
   r.onerror=(e)=>setStatus("🎤 Mic error: "+e.error,"red");
   r.start();
+});
+
+document.getElementById('modal-close').addEventListener('click',()=>{
+  document.getElementById('premium-modal').classList.remove('active');
+});
+document.getElementById('skip-premium').addEventListener('click',()=>{
+  document.getElementById('premium-modal').classList.remove('active');
+});
+
+document.getElementById('change-btn')?.addEventListener('click',()=>{
+  if(confirm("Start a new conversation?")){
+    chatHistory=[{role:"system",content:getSystemPrompt()}];
+    localStorage.removeItem('clm_chat_history');
+    document.getElementById('chat-box').innerHTML='';
+    const g="Neues Gespräch! Worüber möchtest du sprechen? (New conversation! What would you like to talk about?)";
+    chatHistory.push({role:"assistant",content:g}); addBotMessage(g);
+  }
+});
+
+document.getElementById('topic-btn')?.addEventListener('click',()=>{
+  const topics = ['Food 🍕', 'Travel ✈️', 'Family 👨‍👩‍👧', 'Work 💼', 'Hobbies 🎨'];
+  const topic = prompt(`Choose a topic:\n${topics.join(', ')}`);
+  if(topic){
+    chatHistory=[{role:"system",content:getSystemPrompt()+`\nFocus the conversation on: ${topic}` }];
+    localStorage.removeItem('clm_chat_history');
+    document.getElementById('chat-box').innerHTML='';
+    const g=`Lass uns über ${topic} sprechen! (Let's talk about ${topic}!)`;
+    chatHistory.push({role:"assistant",content:g}); addBotMessage(g);
+  }
+});
+
+document.getElementById('translate-btn')?.addEventListener('click',()=>{
+  alert("Translation feature coming soon! For now, every message includes an English translation below the German.");
 });
