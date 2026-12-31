@@ -238,15 +238,15 @@ function setLevel(level,updateChat){
     chatHistory.push({role:"assistant",content:g}); addBotMessage(g);
   }
 }
-
-document.getElementById('mic-btn').addEventListener('click',()=>{
+function startVoice(){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!SR){ alert("Speech recognition not supported here."); return; }
+  if(!SR){ alert("Voice not supported here — just type."); return; }
   const r=new SR(); r.lang='de-DE'; r.interimResults=false;
-  r.onresult=(e)=>{ document.getElementById('user-input').value=e.results[0][0].transcript; };
+  r.onresult=(e)=>{ document.getElementById('user-input').value=e.results[0][0].transcript; sendMessage(); };
   r.onerror=(e)=>setStatus("🎤 Mic error: "+e.error,"red");
   r.start();
-});
+}
+document.getElementById('speak-btn').addEventListener('click', startVoice);
 
 document.getElementById('modal-close').addEventListener('click',()=>{
   document.getElementById('premium-modal').classList.remove('active');
