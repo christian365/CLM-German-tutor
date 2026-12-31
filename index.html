@@ -5,32 +5,99 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>CLM German Tutor</title>
     <link rel="manifest" href="manifest.json">
-    <meta name="theme-color" content="#0f172a">
+    <meta name="theme-color" content="#0ea5e9">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <header>
         <div class="header-top">
-            <h1>CLM German Tutor 🇩🇪</h1>
-            <div class="controls">
-                <button id="theme-btn" title="Toggle Dark Mode">🌙</button>
-                <button id="clear-btn" title="Clear Chat">🗑️</button>
+            <div class="header-left">
+                <div class="logo">CLM</div>
+                <h1>German Tutor</h1>
+            </div>
+            <div class="header-right">
+                <div class="pro-badge" id="pro-badge">PRO</div>
+                <button id="theme-btn" class="icon-btn">🌙</button>
             </div>
         </div>
         <div class="level-selector">
-            <button class="level-btn active" data-level="A1">A1 Beginner</button>
-            <button class="level-btn" data-level="A2">A2 Easy</button>
-            <button class="level-btn" data-level="B1">B1 Medium</button>
+            <button class="level-btn active" data-level="A1">A1</button>
+            <button class="level-btn" data-level="A2">A2</button>
+            <button class="level-btn" data-level="B1">B1</button>
         </div>
-        <span id="status">Loading AI...</span>
+        <div class="status-bar">
+            <span id="status">Loading AI...</span>
+            <span class="usage-counter" id="usage-counter">0/500 today</span>
+        </div>
     </header>
 
     <div id="chat-box"></div>
 
+    <div class="bottom-actions">
+        <button class="action-btn" id="change-btn">
+            <span class="action-icon">🔄</span>
+            <span>Change</span>
+        </button>
+        <button class="action-btn" id="topic-btn">
+            <span class="action-icon">🎯</span>
+            <span>Topic</span>
+        </button>
+        <button class="action-btn" id="translate-btn">
+            <span class="action-icon">🌐</span>
+            <span>Translate</span>
+        </button>
+    </div>
+
     <div class="input-area">
-        <button id="mic-btn">🎤</button>
-        <input type="text" id="user-input" placeholder="Type in German or English...">
-        <button id="send-btn">➤</button>
+        <button id="mic-btn" class="mic-btn">
+            <span class="mic-icon">🎤</span>
+        </button>
+        <button id="speak-btn" class="speak-btn">
+            Tap to speak
+        </button>
+    </div>
+
+    <!-- Premium Modal -->
+    <div class="modal" id="premium-modal">
+        <div class="modal-content">
+            <button class="modal-close" id="modal-close">✕</button>
+            <div class="modal-header">
+                <div class="modal-icon">👑</div>
+                <h2>Upgrade to CLM Premium</h2>
+                <p>Unlock unlimited German conversations</p>
+            </div>
+            <div class="usage-info">
+                <p>You've used <strong id="modal-usage">500</strong> of 500 free responses today.</p>
+                <p class="reset-info">Free limit resets at midnight.</p>
+            </div>
+            <div class="pricing-cards">
+                <div class="price-card">
+                    <div class="price-period">Monthly</div>
+                    <div class="price-amount">$4.99<span class="price-unit">/mo</span></div>
+                    <ul class="price-features">
+                        <li>✅ Unlimited responses</li>
+                        <li>✅ All difficulty levels</li>
+                        <li>✅ Priority support</li>
+                        <li>✅ No ads</li>
+                    </ul>
+                    <button class="premium-btn" onclick="handlePremium('monthly')">Subscribe Monthly</button>
+                </div>
+                <div class="price-card featured">
+                    <div class="best-value">Best Value</div>
+                    <div class="price-period">Yearly</div>
+                    <div class="price-amount">$39.99<span class="price-unit">/yr</span></div>
+                    <ul class="price-features">
+                        <li>✅ Unlimited responses</li>
+                        <li>✅ All difficulty levels</li>
+                        <li>✅ Priority support</li>
+                        <li>✅ No ads</li>
+                        <li>✅ Save 33%</li>
+                    </ul>
+                    <button class="premium-btn" onclick="handlePremium('yearly')">Subscribe Yearly</button>
+                </div>
+            </div>
+            <button class="skip-btn" id="skip-premium">Maybe Later</button>
+        </div>
     </div>
 
     <script type="module" src="app.js"></script>
