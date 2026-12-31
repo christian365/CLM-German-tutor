@@ -1,11 +1,13 @@
 import * as webllm from "https://esm.run/@mlc-ai/web-llm";
 
-const selectedModel = "Qwen2.5-3B-Instruct-q4f16_1-MLC";
+// 1.5B Model - The perfect balance of smart and small for mobile data
+const selectedModel = "Qwen2.5-1.5B-Instruct-q4f16_1-MLC";
 const engine = new webllm.MLCEngine();
 let chatHistory = [];
 let currentLevel = "A1";
 let isReady = false;
 
+// Premium System
 const FREE_LIMIT = 500;
 let isPremium = localStorage.getItem('clm_premium') === 'true';
 let dailyCount = parseInt(localStorage.getItem('clm_daily_count') || '0');
@@ -18,6 +20,12 @@ if (lastResetDate !== today) {
   localStorage.setItem('clm_daily_count', '0');
   localStorage.setItem('clm_last_reset', today);
 }
+
+// --- YOUR LICENSE KEYS ---
+const validLicenseKeys = [
+    "CLM-TEST-KEY-123", 
+    "CLM-FOUNDER-001"
+];
 
 const levelPrompts = {
   A1: "Very simple German, 4-7 words, basic words only.",
@@ -63,29 +71,54 @@ function updateUsageCounter(){
 }
 
 function showPremiumModal(){
-  document.getElementById('modal-usage').innerText = dailyCount;
   document.getElementById('premium-modal').classList.add('active');
 }
 
-window.handlePremium = function(plan){
-  alert(`Premium ${plan} subscription coming soon! For now, your free limit resets at midnight.`);
-  document.getElementById('premium-modal').classList.remove('active');
+window.openWhatsApp = function() {
+    const message = "Hi Luke, I want to subscribe to CLM German Tutor Premium. I have sent the money via Mobile Money. Please send my License Key.";
+    window.open(`https://wa.me/265992848737?text=${encodeURIComponent(message)}`, '_blank');
 };
 
 engine.setInitProgressCallback((report)=>{ setStatus(report.text); });
 
-async function loadAI(){
+// --- DATA MODAL LOGIC ---
+const dataModal = document.getElementById('data-modal');
+const step1 = document.getElementById('step-1-buttons');
+const step2 = document.getElementById('step-2-buttons');
+const pausedMsg = document.getElementById('paused-message');
+
+document.getElementById('btn-wifi').addEventListener('click', () => {
+    dataModal.classList.remove('active');
+    startDownload();
+});
+
+document.getElementById('btn-mobile').addEventListener('click', () => {
+    step1.style.display = 'none';
+    step2.style.display = 'flex';
+});
+
+document.getElementById('btn-confirm-mobile').addEventListener('click', () => {
+    dataModal.classList.remove('active');
+    startDownload();
+});
+
+document.getElementById('btn-cancel').addEventListener('click', () => {
+    dataModal.classList.remove('active');
+    pausedMsg.style.display = 'block';
+    setStatus("Download Paused", "orange");
+});
+
+// --- MAIN AI LOADER ---
+async function startDownload(){
   try{
     if(!navigator.gpu){ setStatus("❌ WebGPU not supported — open in Chrome", "red"); return; }
-    setStatus("Loading model (~2GB, Wi-Fi recommended)...");
+    setStatus("Loading model (~1.5GB)...");
     await engine.reload(selectedModel);
     isReady = true;
     setStatus("✅ AI Ready! (Offline)", "green");
     updateUsageCounter();
     
-    if (isPremium) {
-      document.getElementById('pro-badge').style.display = 'block';
-    }
+    if (isPremium) document.getElementById('pro-badge').style.display = 'block';
 
     chatHistory.push({role:"system", content:getSystemPrompt()});
 
@@ -111,7 +144,6 @@ async function loadAI(){
     addBotMessage(greet);
   }catch(err){ setStatus("❌ Load error: "+err.message, "red"); console.error(err); }
 }
-loadAI();
 
 document.getElementById('user-input').addEventListener('keypress',(e)=>{ if(e.key==='Enter') sendMessage(); });
 document.getElementById('speak-btn').addEventListener('click', startVoice);
@@ -239,9 +271,6 @@ function setLevel(level,updateChat){
 document.getElementById('modal-close').addEventListener('click',()=>{
   document.getElementById('premium-modal').classList.remove('active');
 });
-document.getElementById('skip-premium').addEventListener('click',()=>{
-  document.getElementById('premium-modal').classList.remove('active');
-});
 
 document.getElementById('change-btn').addEventListener('click',()=>{
   if(confirm("Start a new conversation?")){
@@ -267,4 +296,16 @@ document.getElementById('topic-btn').addEventListener('click',()=>{
 
 document.getElementById('translate-btn').addEventListener('click',()=>{
   alert("Translation feature coming soon! For now, every message includes an English translation below the German.");
+});
+
+document.getElementById('redeem-btn').addEventListener('click', () => {
+    const inputKey = document.getElementById('license-key-input').value.trim().toUpperCase();
+    
+    if (validLicenseKeys.includes(inputKey)) {
+        localStorage.setItem('clm_premium', 'true');
+        alert("🎉 Premium Unlocked! Welcome to CLM Pro.");
+        location.reload(); 
+    } else {
+        alert("❌ Invalid key. Please check your message from Luke.");
+    }
 });
