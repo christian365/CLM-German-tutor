@@ -5,6 +5,7 @@ const selectedModel = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
 const engine = new webllm.MLCEngine();
 let chatHistory = [];
 let currentLevel = "A1";
+let currentTopic = "";
 let isReady = false;
 let isGenerating = false;
 let lastBotGerman = "";
@@ -46,14 +47,18 @@ const fallbackPrompts = [
 let fallbackIdx = 0;
 
 function getSystemPrompt() {
-  return `You are a German tutor for a complete beginner.
-Level: ${currentLevel} (${levelPrompts[currentLevel]})
-Rules:
-1. Never repeat a question you already asked in this chat.
-2. React to the user's message and ask a NEW simple German question.
-3. Reply ONLY in this 2-line format:
-DE: <short German reply + new question>
-EN: <clear English translation>`;
+  const topicPart = currentTopic ? ` Topic: ${currentTopic}.` : "";
+  return `German tutor (${currentLevel}: ${levelPrompts[currentLevel]}).${topicPart} Stay on topic and ask ONE short NEW question. Format:
+DE: <short German>
+EN: <short English>`;
+}
+
+function buildUserContext(text) {
+  const trimmed = (text || '').trim();
+  const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
+  const topicNote = currentTopic ? ` [Topic: ${currentTopic}]` : "";
+  const shortNote = wordCount <= 2 ? " (Brief reply: confirm briefly and ask one simple next question.)" : "";
+  return `[${currentLevel}${topicNote}] ${trimmed}${shortNote}`;
 }
 
 function normalizeGerman(str) {
@@ -68,14 +73,13 @@ function normalizeGerman(str) {
 function getRecentAssistantGerman() {
   return chatHistory
     .filter(m => m.role === 'assistant')
-    .slice(-4)
+    .slice(-3)
     .map(m => normalizeGerman(parseBilingualReply(m.content).german));
 }
 
 function parseBilingualReply(rawText) {
   const cleaned = (rawText || '').trim();
 
-  // 1) Preferred format: DE: ... / EN: ...
   const deMatch = cleaned.match(/DE:\s*([\s\S]*?)(?=\n\s*EN:|$)/i);
   const enMatch = cleaned.match(/EN:\s*([\s\S]*?)$/i);
   if (deMatch && enMatch && deMatch[1].trim() && enMatch[1].trim()) {
@@ -85,7 +89,6 @@ function parseBilingualReply(rawText) {
     };
   }
 
-  // 2) Fallback: German (English)
   const parenMatch = cleaned.match(/([\s\S]*?)\(([^()]+)\)\s*$/);
   if (parenMatch && parenMatch[1].trim() && parenMatch[2].trim()) {
     return {
@@ -94,7 +97,6 @@ function parseBilingualReply(rawText) {
     };
   }
 
-  // 3) Last resort: keep German visible and flag missing translation
   return { german: cleaned, english: '' };
 }
 
@@ -115,7 +117,6 @@ function updateUsageCounter() {
   }
 }
 
-// --- PRO BADGE (always visible, clickable) ---
 const proBadge = document.getElementById('pro-badge');
 function refreshBadge() {
   proBadge.textContent = isPremium ? 'PRO ✓' : 'PRO';
@@ -135,7 +136,6 @@ window.openWhatsApp = function() {
 
 engine.setInitProgressCallback((report) => { setStatus(report.text); });
 
-// --- DATA MODAL LOGIC ---
 const dataModal = document.getElementById('data-modal');
 const step1 = document.getElementById('step-1-buttons');
 const step2 = document.getElementById('step-2-buttons');
@@ -180,8 +180,8 @@ async function startDownload() {
       try {
         const arr = JSON.parse(saved);
         if (Array.isArray(arr) && arr.length) {
-          chatHistory = [{ role: "system", content: getSystemPrompt() }].concat(arr);
-          arr.forEach(m => {
+          chatHistory = [{ role: "system", content: getSystemPrompt() }].concat(arr.slice(-4));
+          arr.slice(-4).forEach(m => {
             if (m.role === 'user') addUserMessage(m.content, false);
             else if (m.role === 'assistant') addBotMessage(m.content, false);
           });
@@ -189,7 +189,7 @@ async function startDownload() {
         }
       } catch (e) { localStorage.removeItem('clm_chat_history'); }
     }
-    const greet = "DE: Hallo! Ich bin dein German Tutor. Wie geht es dir?\nEN: Hello! I am your German tutor. How are you?";
+    const greet = "DE: Hallo! Wie geht es dir?\nEN: Hello! How are you?";
     chatHistory.push({ role: "assistant", content: greet });
     addBotMessage(greet);
   } catch (err) {
@@ -202,17 +202,16 @@ document.getElementById('user-input').addEventListener('keypress', (e) => { if (
 document.getElementById('send-btn').addEventListener('click', sendMessage);
 document.getElementById('mic-btn').addEventListener('click', startVoice);
 
-// helper: one inference attempt
-async function tryInfer(messages, maxTokens = 110, temperature = 0.75) {
-  const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 60000));
+// Single fast inference call (no double-retry blocking slow GPUs)
+async function tryInfer(messages, maxTokens = 65, temperature = 0.75, timeoutMs = 120000) {
+  const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), timeoutMs));
   const response = await Promise.race([
     engine.chat.completions.create({
       messages,
       stream: false,
       temperature,
       max_tokens: maxTokens,
-      repetition_penalty: 1.25,
-      presence_penalty: 0.6
+      repetition_penalty: 1.2
     }),
     timeout
   ]);
@@ -234,47 +233,34 @@ async function sendMessage() {
   setStatus("Thinking...");
   chatHistory.push({ role: "user", content: text });
 
-  const recent = chatHistory.filter(m => m.role !== 'system').slice(-6);
+  // Keep context tiny for 0.5B WebGPU speed, anchored to current level/topic & brief-reply guard
+  const recent = chatHistory.filter(m => m.role !== 'system').slice(-2).map((m, idx, arr) => {
+    if (m.role === 'user' && idx === arr.length - 1) {
+      return { role: "user", content: buildUserContext(m.content) };
+    }
+    return m;
+  });
   const messages = [{ role: "system", content: getSystemPrompt() }].concat(recent);
 
   let fullReply = "";
   try {
-    fullReply = await tryInfer(messages, 110, 0.75);
+    fullReply = await tryInfer(messages, 65, 0.75, 120000);
 
-    // Anti-loop check: if the model repeats a recent German reply, retry once with a stronger nudge
+    // Lightweight anti-loop: swap to next starter question without running a 2nd GPU pass
     const recentGerman = getRecentAssistantGerman();
     const candidateNorm = normalizeGerman(parseBilingualReply(fullReply).german);
     if (!candidateNorm || recentGerman.includes(candidateNorm)) {
-      const retryMessages = messages.concat([
-        { role: "system", content: "You just repeated an earlier question. Ask a completely different beginner German question now." }
-      ]);
-      const retryReply = await tryInfer(retryMessages, 110, 0.9);
-      const retryNorm = normalizeGerman(parseBilingualReply(retryReply).german);
-      if (retryNorm && !recentGerman.includes(retryNorm)) {
-        fullReply = retryReply;
-      } else {
-        fullReply = fallbackPrompts[fallbackIdx % fallbackPrompts.length];
-        fallbackIdx++;
-      }
+      fullReply = fallbackPrompts[fallbackIdx % fallbackPrompts.length];
+      fallbackIdx++;
     }
   } catch (err) {
-    // GPU context crash -> recover once
-    if (err.message && (err.message.includes('external Instance') || err.message.includes('GPUBuffer') || err.message.includes('device'))) {
-      setStatus("🔄 Recovering GPU, retrying...", "orange");
-      try {
-        isReady = false;
-        try { await engine.unload(); } catch (e) {}
-        await engine.reload(selectedModel);
-        isReady = true;
-        fullReply = await tryInfer(messages, 110, 0.75);
-      } catch (e2) {
-        setStatus("❌ GPU crashed — please refresh the page", "red");
-        console.error(e2);
-        isGenerating = false;
-        return;
-      }
-    } else if (err.message === "Timeout") {
-      setStatus("⏱️ Response too slow — try again", "orange");
+    if (err.message === "Timeout") {
+      fullReply = fallbackPrompts[fallbackIdx % fallbackPrompts.length];
+      fallbackIdx++;
+      setStatus("⏱️ Slow GPU — used quick starter", "orange");
+    } else if (err.message && (err.message.includes('external Instance') || err.message.includes('GPUBuffer') || err.message.includes('device'))) {
+      setStatus("❌ GPU reset needed — refresh page", "red");
+      console.error(err);
       isGenerating = false;
       return;
     } else {
@@ -297,7 +283,9 @@ async function sendMessage() {
   }
   saveHistory();
   addBotMessage(fullReply);
-  setStatus("✅ AI Ready! (Offline)", "green");
+  if (document.getElementById('status').innerText.indexOf("Slow GPU") === -1) {
+    setStatus("✅ AI Ready! (Offline)", "green");
+  }
 }
 
 function startVoice() {
@@ -315,7 +303,8 @@ function startVoice() {
 }
 
 function saveHistory() {
-  localStorage.setItem('clm_chat_history', JSON.stringify(chatHistory.slice(1)));
+  const trimmed = chatHistory.slice(1).slice(-8);
+  localStorage.setItem('clm_chat_history', JSON.stringify(trimmed));
 }
 
 function addUserMessage(text) {
@@ -434,7 +423,7 @@ function setLevel(level, updateChat) {
     chatHistory = [{ role: "system", content: getSystemPrompt() }];
     localStorage.removeItem('clm_chat_history');
     document.getElementById('chat-box').innerHTML = '';
-    const g = `DE: Level ${level}! Los geht's. Wie heißt du?\nEN: Level ${level}! Let's go. What's your name?`;
+    const g = `DE: Level ${level}! Wie heißt du?\nEN: Level ${level}! What's your name?`;
     chatHistory.push({ role: "assistant", content: g });
     addBotMessage(g);
   }
@@ -446,12 +435,26 @@ document.getElementById('modal-close').addEventListener('click', () => {
 
 document.getElementById('change-btn').addEventListener('click', () => {
   if (confirm("Start a new conversation?")) {
+    currentTopic = "";
     chatHistory = [{ role: "system", content: getSystemPrompt() }];
     localStorage.removeItem('clm_chat_history');
     document.getElementById('chat-box').innerHTML = '';
-    const g = "DE: Neues Gespräch! Worüber möchtest du sprechen?\nEN: New conversation! What would you like to talk about?";
+    const g = "DE: Neues Gespräch! Was machst du gern?\nEN: New chat! What do you like to do?";
     chatHistory.push({ role: "assistant", content: g });
     addBotMessage(g);
+  }
+});
+
+document.getElementById('clear-btn').addEventListener('click', () => {
+  if (confirm("Clear all chat messages?")) {
+    window.speechSynthesis.cancel();
+    currentTopic = "";
+    chatHistory = [{ role: "system", content: getSystemPrompt() }];
+    lastBotGerman = "";
+    lastBotTranslationEl = null;
+    localStorage.removeItem('clm_chat_history');
+    document.getElementById('chat-box').innerHTML = '';
+    setStatus(isReady ? "Chat cleared — ready!" : "Chat cleared", isReady ? "green" : "");
   }
 });
 
@@ -459,16 +462,16 @@ document.getElementById('topic-btn').addEventListener('click', () => {
   const topics = ['Food 🍕', 'Travel ✈️', 'Family 👨‍👩‍👧', 'Work 💼', 'Hobbies 🎨'];
   const topic = prompt(`Choose a topic:\n${topics.join(', ')}`);
   if (topic) {
-    chatHistory = [{ role: "system", content: getSystemPrompt() + `\nFocus the conversation on: ${topic}` }];
+    currentTopic = topic.trim();
+    chatHistory = [{ role: "system", content: getSystemPrompt() }];
     localStorage.removeItem('clm_chat_history');
     document.getElementById('chat-box').innerHTML = '';
-    const g = `DE: Lass uns über ${topic} sprechen!\nEN: Let's talk about ${topic}!`;
+    const g = `DE: Thema ${currentTopic}! Magst du ${currentTopic}?\nEN: Topic ${currentTopic}! Do you like ${currentTopic}?`;
     chatHistory.push({ role: "assistant", content: g });
     addBotMessage(g);
   }
 });
 
-// Translate the latest bot message on demand using the loaded local model
 document.getElementById('translate-btn').addEventListener('click', async () => {
   if (!isReady) { setStatus("⏳ AI still loading... please wait", "orange"); return; }
   if (!lastBotGerman || !lastBotTranslationEl) return;
@@ -476,9 +479,9 @@ document.getElementById('translate-btn').addEventListener('click', async () => {
   setStatus("Translating...");
   try {
     const en = await tryInfer([
-      { role: "system", content: "Translate the following German text into clear, simple English. Output ONLY the English translation." },
+      { role: "system", content: "Translate German to short English only." },
       { role: "user", content: lastBotGerman }
-    ], 80, 0.3);
+    ], 45, 0.3, 60000);
     if (en && en.trim()) {
       lastBotTranslationEl.className = 'translation';
       lastBotTranslationEl.textContent = en.trim();
