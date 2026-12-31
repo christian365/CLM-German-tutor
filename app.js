@@ -11,7 +11,7 @@ const FREE_LIMIT = 500;
 let isPremium = localStorage.getItem('clm_premium') === 'true';
 let dailyCount = parseInt(localStorage.getItem('clm_daily_count') || '0');
 let lastResetDate = localStorage.getItem('clm_last_reset') || '';
-
+localStorage.setItem('clm_premium', 'true');
 const today = new Date().toDateString();
 if (lastResetDate !== today) {
   dailyCount = 0;
