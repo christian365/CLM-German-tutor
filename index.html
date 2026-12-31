@@ -26,10 +26,44 @@
             <button class="level-btn" data-level="B1">B1</button>
         </div>
         <div class="status-bar">
-            <span id="status">Loading AI...</span>
+            <span id="status">Waiting for connection...</span>
             <span class="usage-counter" id="usage-counter">0/500 today</span>
         </div>
     </header>
+
+    <!-- DATA WARNING MODAL (Blocks screen on load) -->
+    <div id="data-modal" class="modal active">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-icon">📶</div>
+                <h2>Data Usage Warning</h2>
+                <p>The AI brain is about <strong>1.5GB</strong>. How are you connected?</p>
+            </div>
+
+            <!-- STEP 1: Choose Connection -->
+            <div id="step-1-buttons" class="connection-buttons">
+                <button id="btn-wifi" class="conn-btn wifi-btn">
+                    📶 I am on Wi-Fi<br><span>(Start Download)</span>
+                </button>
+                <button id="btn-mobile" class="conn-btn mobile-btn">
+                    📱 I am on Mobile Data<br><span>(Show Warning)</span>
+                </button>
+            </div>
+
+            <!-- STEP 2: Mobile Data Confirmation (Hidden by default) -->
+            <div id="step-2-buttons" class="confirmation-buttons" style="display: none;">
+                <p class="warning-text">⚠️ This will consume ~1.5GB of your airtime/bundle. Are you sure?</p>
+                <button id="btn-confirm-mobile" class="confirm-btn yes-btn">✅ Yes, Download Anyway</button>
+                <button id="btn-cancel" class="confirm-btn no-btn">❌ No, Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PAUSED MESSAGE (Shows if they cancel) -->
+    <div id="paused-message" class="paused-box" style="display: none;">
+        <p>⏸️ <strong>Download Paused.</strong> Please connect to Wi-Fi and refresh the page to start learning.</p>
+        <button onclick="location.reload()">Refresh Page</button>
+    </div>
 
     <div id="chat-box"></div>
 
@@ -58,40 +92,49 @@
             <button class="modal-close" id="modal-close">✕</button>
             <div class="modal-header">
                 <div class="modal-icon">👑</div>
-                <h2>Upgrade to CLM Premium</h2>
-                <p>Unlock unlimited German conversations</p>
+                <h2>CLM Premium</h2>
+                <p>Unlock unlimited German lessons</p>
             </div>
-            <div class="usage-info">
-                <p>You've used <strong id="modal-usage">500</strong> of 500 free responses today.</p>
-                <p class="reset-info">Free limit resets at midnight.</p>
-            </div>
-            <div class="pricing-cards">
-                <div class="price-card">
-                    <div class="price-period">Monthly</div>
-                    <div class="price-amount">$4.99<span class="price-unit">/mo</span></div>
-                    <ul class="price-features">
-                        <li>✅ Unlimited responses</li>
-                        <li>✅ All difficulty levels</li>
-                        <li>✅ Priority support</li>
-                        <li>✅ No ads</li>
-                    </ul>
-                    <button class="premium-btn" onclick="handlePremium('monthly')">Subscribe Monthly</button>
+
+            <div class="pricing-tiers">
+                <div class="tier">
+                    <h3>Monthly</h3>
+                    <p class="price">MWK 5,000</p>
                 </div>
-                <div class="price-card featured">
-                    <div class="best-value">Best Value</div>
-                    <div class="price-period">Yearly</div>
-                    <div class="price-amount">$39.99<span class="price-unit">/yr</span></div>
-                    <ul class="price-features">
-                        <li>✅ Unlimited responses</li>
-                        <li>✅ All difficulty levels</li>
-                        <li>✅ Priority support</li>
-                        <li>✅ No ads</li>
-                        <li>✅ Save 33%</li>
-                    </ul>
-                    <button class="premium-btn" onclick="handlePremium('yearly')">Subscribe Yearly</button>
+                <div class="tier featured">
+                    <h3>Yearly</h3>
+                    <p class="price">MWK 15,000</p>
+                    <span class="badge">Best Value</span>
                 </div>
             </div>
-            <button class="skip-btn" id="skip-premium">Maybe Later</button>
+
+            <div class="payment-methods">
+                <div class="method-card airtel">
+                    <div class="method-logo">📱 Airtel Money</div>
+                    <div class="method-details">
+                        <p>Name: <strong>Luke Mpinganjira</strong></p>
+                        <p>Number: <strong>0992848737</strong></p>
+                    </div>
+                </div>
+                
+                <div class="method-card tnmpamba">
+                    <div class="method-logo">📶 TNM Mpamba</div>
+                    <div class="method-details">
+                        <p>Name: <strong>Luke Mpinganjira</strong></p>
+                        <p>Number: <strong>0886818338</strong></p>
+                    </div>
+                </div>
+            </div>
+
+            <button class="whatsapp-btn" onclick="openWhatsApp()">
+                ✅ I have paid, send me my Key
+            </button>
+
+            <div class="redeem-section">
+                <p class="redeem-title">Already have a key?</p>
+                <input type="text" id="license-key-input" placeholder="Enter key (e.g. CLM-PRO-001)">
+                <button class="redeem-btn" id="redeem-btn">Unlock Premium</button>
+            </div>
         </div>
     </div>
 
