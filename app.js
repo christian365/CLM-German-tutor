@@ -1,13 +1,12 @@
 import * as webllm from "https://esm.run/@mlc-ai/web-llm";
 
-// 1.5B Model - The perfect balance of smart and small for mobile data
-const selectedModel = "Qwen2.5-1.5B-Instruct-q4f16_1-MLC";
+// 0.5B Model - Optimized for 4GB RAM phones
+const selectedModel = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
 const engine = new webllm.MLCEngine();
 let chatHistory = [];
 let currentLevel = "A1";
 let isReady = false;
 
-// Premium System
 const FREE_LIMIT = 500;
 let isPremium = localStorage.getItem('clm_premium') === 'true';
 let dailyCount = parseInt(localStorage.getItem('clm_daily_count') || '0');
@@ -21,7 +20,6 @@ if (lastResetDate !== today) {
   localStorage.setItem('clm_last_reset', today);
 }
 
-// --- YOUR LICENSE KEYS ---
 const validLicenseKeys = [
     "CLM-TEST-KEY-123", 
     "CLM-FOUNDER-001"
@@ -81,7 +79,6 @@ window.openWhatsApp = function() {
 
 engine.setInitProgressCallback((report)=>{ setStatus(report.text); });
 
-// --- DATA MODAL LOGIC ---
 const dataModal = document.getElementById('data-modal');
 const step1 = document.getElementById('step-1-buttons');
 const step2 = document.getElementById('step-2-buttons');
@@ -108,11 +105,10 @@ document.getElementById('btn-cancel').addEventListener('click', () => {
     setStatus("Download Paused", "orange");
 });
 
-// --- MAIN AI LOADER ---
 async function startDownload(){
   try{
     if(!navigator.gpu){ setStatus("❌ WebGPU not supported — open in Chrome", "red"); return; }
-    setStatus("Loading model (~1.5GB)...");
+    setStatus("Loading model (~300MB)...");
     await engine.reload(selectedModel);
     isReady = true;
     setStatus("✅ AI Ready! (Offline)", "green");
@@ -146,7 +142,8 @@ async function startDownload(){
 }
 
 document.getElementById('user-input').addEventListener('keypress',(e)=>{ if(e.key==='Enter') sendMessage(); });
-document.getElementById('speak-btn').addEventListener('click', startVoice);
+document.getElementById('send-btn').addEventListener('click', sendMessage);
+document.getElementById('mic-btn').addEventListener('click', startVoice);
 
 async function sendMessage(){
   if(!isReady){ setStatus("⏳ AI still loading... please wait", "orange"); return; }
@@ -169,10 +166,15 @@ async function sendMessage(){
   const messages = [{role:"system", content:getSystemPrompt()}].concat(recent);
 
   try{
-    const response = await engine.chat.completions.create({
-      messages, stream:false, temperature:0.6,
-      max_tokens:120, repetition_penalty:1.15
-    });
+    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 30000));
+    const response = await Promise.race([
+      engine.chat.completions.create({
+        messages, stream:false, temperature:0.6,
+        max_tokens:120, repetition_penalty:1.15
+      }),
+      timeout
+    ]);
+    
     const fullReply = response.choices[0]?.message?.content || "";
     if(!fullReply.trim()){ setStatus("❌ Empty reply — try again", "red"); return; }
     
@@ -186,7 +188,14 @@ async function sendMessage(){
     
     saveHistory(); addBotMessage(fullReply);
     setStatus("✅ AI Ready! (Offline)", "green");
-  }catch(err){ setStatus("❌ Reply error: "+err.message, "red"); console.error(err); }
+  }catch(err){ 
+    if(err.message === "Timeout"){
+      setStatus("⏱️ Response too slow — try again", "orange");
+    } else {
+      setStatus("❌ Reply error: "+err.message, "red");
+    }
+    console.error(err); 
+  }
 }
 
 function startVoice(){
