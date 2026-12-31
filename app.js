@@ -32,7 +32,7 @@ const levelPrompts = {
 };
 
 function getSystemPrompt(){
-  return `You are CLM German Tutor. You are chatting with a beginner.
+  return `You are a German Tutor. You are chatting with a beginner.
 Style: ${levelPrompts[currentLevel]}
 Every reply MUST be: one short German sentence, then the English translation in (brackets), then ONE short German question that reacts to what the user just said.
 Never ignore the user's answer. React to it first.
@@ -135,7 +135,7 @@ async function startDownload(){
         }
       }catch(e){ localStorage.removeItem('clm_chat_history'); }
     }
-    const greet = "Hallo! Ich bin dein CLM Tutor. Wie geht es dir? (Hello! I am your CLM tutor. How are you?)";
+    const greet = "Hallo! Ich bin dein German Tutor. Wie geht es dir? (Hello! I am your German tutor. How are you?)";
     chatHistory.push({role:"assistant", content:greet});
     addBotMessage(greet);
   }catch(err){ setStatus("❌ Load error: "+err.message, "red"); console.error(err); }
@@ -166,7 +166,7 @@ async function sendMessage(){
   const messages = [{role:"system", content:getSystemPrompt()}].concat(recent);
 
   try{
-    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 30000));
+    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 60000));
     const response = await Promise.race([
       engine.chat.completions.create({
         messages, stream:false, temperature:0.6,
