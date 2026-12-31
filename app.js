@@ -1,12 +1,13 @@
 import * as webllm from "https://esm.run/@mlc-ai/web-llm";
 
-// 0.5B Model - Optimized for 4GB RAM phones
+// 0.5B Model - optimized for 4GB RAM phones
 const selectedModel = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
 const engine = new webllm.MLCEngine();
 let chatHistory = [];
 let currentLevel = "A1";
 let isReady = false;
 
+// Premium System
 const FREE_LIMIT = 500;
 let isPremium = localStorage.getItem('clm_premium') === 'true';
 let dailyCount = parseInt(localStorage.getItem('clm_daily_count') || '0');
@@ -20,8 +21,9 @@ if (lastResetDate !== today) {
   localStorage.setItem('clm_last_reset', today);
 }
 
+// --- YOUR LICENSE KEYS ---
 const validLicenseKeys = [
-    "CLM-TEST-KEY-123", 
+    "CLM-TEST-KEY-123",
     "CLM-FOUNDER-001"
 ];
 
@@ -68,6 +70,15 @@ function updateUsageCounter(){
   }
 }
 
+// --- PRO BADGE (always visible, clickable) ---
+const proBadge = document.getElementById('pro-badge');
+function refreshBadge(){
+  proBadge.textContent = isPremium ? 'PRO ✓' : 'PRO';
+  proBadge.classList.toggle('premium', isPremium);
+}
+refreshBadge();
+proBadge.addEventListener('click', showPremiumModal);
+
 function showPremiumModal(){
   document.getElementById('premium-modal').classList.add('active');
 }
@@ -79,6 +90,7 @@ window.openWhatsApp = function() {
 
 engine.setInitProgressCallback((report)=>{ setStatus(report.text); });
 
+// --- DATA MODAL LOGIC ---
 const dataModal = document.getElementById('data-modal');
 const step1 = document.getElementById('step-1-buttons');
 const step2 = document.getElementById('step-2-buttons');
@@ -88,17 +100,14 @@ document.getElementById('btn-wifi').addEventListener('click', () => {
     dataModal.classList.remove('active');
     startDownload();
 });
-
 document.getElementById('btn-mobile').addEventListener('click', () => {
     step1.style.display = 'none';
     step2.style.display = 'flex';
 });
-
 document.getElementById('btn-confirm-mobile').addEventListener('click', () => {
     dataModal.classList.remove('active');
     startDownload();
 });
-
 document.getElementById('btn-cancel').addEventListener('click', () => {
     dataModal.classList.remove('active');
     pausedMsg.style.display = 'block';
@@ -109,12 +118,12 @@ async function startDownload(){
   try{
     if(!navigator.gpu){ setStatus("❌ WebGPU not supported — open in Chrome", "red"); return; }
     setStatus("Loading model (~300MB)...");
+    try { await engine.unload(); } catch(e) {}
     await engine.reload(selectedModel);
     isReady = true;
     setStatus("✅ AI Ready! (Offline)", "green");
     updateUsageCounter();
-    
-    if (isPremium) document.getElementById('pro-badge').style.display = 'block';
+    refreshBadge();
 
     chatHistory.push({role:"system", content:getSystemPrompt()});
 
@@ -145,18 +154,24 @@ document.getElementById('user-input').addEventListener('keypress',(e)=>{ if(e.ke
 document.getElementById('send-btn').addEventListener('click', sendMessage);
 document.getElementById('mic-btn').addEventListener('click', startVoice);
 
+// helper: one inference attempt
+async function tryInfer(messages){
+  const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 60000));
+  const response = await Promise.race([
+    engine.chat.completions.create({ messages, stream:false, temperature:0.6, max_tokens:120, repetition_penalty:1.15 }),
+    timeout
+  ]);
+  return response.choices[0]?.message?.content || "";
+}
+
 async function sendMessage(){
   if(!isReady){ setStatus("⏳ AI still loading... please wait", "orange"); return; }
-  
-  if (!isPremium && dailyCount >= FREE_LIMIT) {
-    showPremiumModal();
-    return;
-  }
+  if (!isPremium && dailyCount >= FREE_LIMIT) { showPremiumModal(); return; }
 
   const input = document.getElementById('user-input');
   const text = input.value.trim();
   if(!text) return;
-  
+
   addUserMessage(text);
   input.value='';
   setStatus("Thinking...");
@@ -165,37 +180,44 @@ async function sendMessage(){
   const recent = chatHistory.filter(m=>m.role!=='system').slice(-6);
   const messages = [{role:"system", content:getSystemPrompt()}].concat(recent);
 
+  let fullReply = "";
   try{
-    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 60000));
-    const response = await Promise.race([
-      engine.chat.completions.create({
-        messages, stream:false, temperature:0.6,
-        max_tokens:120, repetition_penalty:1.15
-      }),
-      timeout
-    ]);
-    
-    const fullReply = response.choices[0]?.message?.content || "";
-    if(!fullReply.trim()){ setStatus("❌ Empty reply — try again", "red"); return; }
-    
-    chatHistory.push({role:"assistant", content:fullReply});
-    
-    if (!isPremium) {
-      dailyCount++;
-      localStorage.setItem('clm_daily_count', dailyCount.toString());
-      updateUsageCounter();
-    }
-    
-    saveHistory(); addBotMessage(fullReply);
-    setStatus("✅ AI Ready! (Offline)", "green");
-  }catch(err){ 
-    if(err.message === "Timeout"){
+    fullReply = await tryInfer(messages);
+  }catch(err){
+    // GPU context crash -> recover once
+    if(err.message && (err.message.includes('external Instance') || err.message.includes('GPUBuffer') || err.message.includes('device'))){
+      setStatus("🔄 Recovering GPU, retrying...", "orange");
+      try{
+        isReady = false;
+        try { await engine.unload(); } catch(e){}
+        await engine.reload(selectedModel);
+        isReady = true;
+        fullReply = await tryInfer(messages);
+      }catch(e2){
+        setStatus("❌ GPU crashed — please refresh the page", "red");
+        console.error(e2);
+        return;
+      }
+    } else if(err.message === "Timeout"){
       setStatus("⏱️ Response too slow — try again", "orange");
+      return;
     } else {
       setStatus("❌ Reply error: "+err.message, "red");
+      console.error(err);
+      return;
     }
-    console.error(err); 
   }
+
+  if(!fullReply.trim()){ setStatus("❌ Empty reply — try again", "red"); return; }
+
+  chatHistory.push({role:"assistant", content:fullReply});
+  if (!isPremium) {
+    dailyCount++;
+    localStorage.setItem('clm_daily_count', dailyCount.toString());
+    updateUsageCounter();
+  }
+  saveHistory(); addBotMessage(fullReply);
+  setStatus("✅ AI Ready! (Offline)", "green");
 }
 
 function startVoice(){
@@ -309,11 +331,10 @@ document.getElementById('translate-btn').addEventListener('click',()=>{
 
 document.getElementById('redeem-btn').addEventListener('click', () => {
     const inputKey = document.getElementById('license-key-input').value.trim().toUpperCase();
-    
     if (validLicenseKeys.includes(inputKey)) {
         localStorage.setItem('clm_premium', 'true');
         alert("🎉 Premium Unlocked! Welcome to CLM Pro.");
-        location.reload(); 
+        location.reload();
     } else {
         alert("❌ Invalid key. Please check your message from Luke.");
     }
